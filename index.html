@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Gmail 自動清理工具</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✉</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Noto+Sans+TC:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0c0c10;
+  --bg2: #131318;
+  --surface: rgba(255,255,255,0.035);
+  --border: rgba(255,255,255,0.06);
+  --border-h: rgba(255,255,255,0.1);
+  --gold: #c9a84c;
+  --gold-dim: rgba(201,168,76,0.15);
+  --gold-glow: rgba(201,168,76,0.08);
+  --text: #e4e0d8;
+  --text2: #9e9a90;
+  --text3: #6a665e;
+  --danger: #d45757;
+  --safe: #5daa6e;
+  --warn: #c9a84c;
+  --radius: 14px;
+  --font: 'Outfit', 'Noto Sans TC', sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  min-height: 100dvh;
+}
+
+/* Noise overlay */
+body::before {
+  content: '';
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+  background-size: 200px;
+}
+
+/* Subtle glow */
+body::after {
+  content: '';
+  position: fixed; top: -40%; left: -20%; width: 140%; height: 80%;
+  background: radial-gradient(ellipse at 50% 0%, rgba(201,168,76,0.04) 0%, transparent 60%);
+  pointer-events: none; z-index: 0;
+}
+
+/* ===== Tabs ===== */
+.tabs {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; gap: 0;
+  background: rgba(12,12,16,0.92);
+  backdrop-filter: blur(20px) saturate(1.2);
+  border-bottom: 1px solid var(--border);
+}
+.tab {
+  flex: 1; padding: 15px 0;
+  font: 500 13px/1 var(--font);
+  color: var(--text3); background: none; border: none;
+  cursor: pointer; transition: all .3s;
+  border-bottom: 2px solid transparent;
+  letter-spacing: 0.5px;
+}
+.tab.on {
+  color: var(--gold);
+  border-bottom-color: var(--gold);
+}
+
+/* ===== Pages ===== */
+.page { display: none; position: relative; z-index: 1; }
+.page.on { display: block; }
+
+.wrap {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 0 20px 64px;
+}
+
+/* ===== Header ===== */
+.hero {
+  padding: 36px 20px 28px;
+  text-align: center;
+  position: relative; z-index: 1;
+}
+.hero-icon {
+  width: 48px; height: 48px;
+  margin: 0 auto 14px;
+  background: linear-gradient(135deg, var(--gold), #a88834);
+  border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 8px 32px rgba(201,168,76,0.15);
+}
+.hero-icon svg { width: 24px; height: 24px; fill: #fff; }
+.hero h1 {
+  font-size: 20px; font-weight: 600;
+  color: var(--text); letter-spacing: 0.3px;
+}
+.hero p {
+  font-size: 12.5px; color: var(--text3);
+  margin-top: 6px; font-weight: 400;
+}
+
+/* ===== Sections ===== */
+.sec { margin-bottom: 28px; }
+.sec-title {
+  font-size: 11.5px; font-weight: 600;
+  color: var(--text3); letter-spacing: 1.5px;
+  text-transform: uppercase;
+  margin-bottom: 12px;
+  padding-left: 2px;
+}
+
+/* ===== Cards ===== */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  backdrop-filter: blur(8px);
+}
+
+/* ===== Toggle rows ===== */
+.t-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  transition: background .2s;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.t-row:last-child { border-bottom: none; }
+.t-row:active { background: rgba(255,255,255,0.02); }
+
+.t-info { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; }
+
+.t-icon {
+  width: 36px; height: 36px; border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.t-icon svg { width: 18px; height: 18px; }
+.t-icon.promo { background: rgba(234,179,8,0.1); }
+.t-icon.promo svg { fill: #eab308; }
+.t-icon.social { background: rgba(96,165,250,0.1); }
+.t-icon.social svg { fill: #60a5fa; }
+.t-icon.updates { background: rgba(52,211,153,0.1); }
+.t-icon.updates svg { fill: #34d399; }
+.t-icon.primary { background: rgba(248,113,113,0.1); }
+.t-icon.primary svg { fill: #f87171; }
+.t-icon.spam { background: rgba(239,68,68,0.1); }
+.t-icon.spam svg { fill: #ef4444; }
+.t-icon.trash { background: rgba(163,163,163,0.1); }
+.t-icon.trash svg { fill: #a3a3a3; }
+
+.t-text { min-width: 0; }
+.t-name { font-size: 14px; font-weight: 500; color: var(--text); line-height: 1.3; }
+.t-desc { font-size: 11.5px; color: var(--text3); margin-top: 2px; line-height: 1.3; }
+.t-warn { font-size: 11px; color: var(--warn); margin-top: 2px; line-height: 1.3; }
+
+/* ===== Toggle switch ===== */
+.sw {
+  position: relative; width: 46px; height: 26px; flex-shrink: 0;
+}
+.sw input { opacity: 0; width: 0; height: 0; position: absolute; }
+.sw .track {
+  position: absolute; inset: 0;
+  background: #2a2a30; border-radius: 26px;
+  cursor: pointer; transition: all .3s cubic-bezier(.4,0,.2,1);
+}
+.sw .track::before {
+  content: ''; position: absolute;
+  width: 20px; height: 20px; left: 3px; top: 3px;
+  background: #666;
+  border-radius: 50%;
+  transition: all .3s cubic-bezier(.4,0,.2,1);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+}
+.sw input:checked + .track {
+  background: linear-gradient(135deg, var(--gold), #b8942f);
+}
+.sw input:checked + .track::before {
+  transform: translateX(20px);
+  background: #fff;
+  box-shadow: 0 1px 6px rgba(201,168,76,0.3);
+}
+
+/* ===== Keywords ===== */
+.kw-row { display: flex; gap: 8px; margin-bottom: 10px; }
+.kw-input {
+  flex: 1; padding: 12px 16px; border-radius: 12px;
+  font: 400 14px/1 var(--font);
+  border: 1px solid var(--border);
+  background: var(--surface); color: var(--text);
+  outline: none; transition: border .2s;
+}
+.kw-input:focus { border-color: rgba(201,168,76,0.4); }
+.kw-input::placeholder { color: var(--text3); }
+.kw-rm {
+  width: 42px; border-radius: 12px;
+  border: 1px solid rgba(212,87,87,0.2);
+  background: rgba(212,87,87,0.06);
+  color: var(--danger); cursor: pointer;
+  font: 500 15px/1 var(--font); transition: .2s;
+}
+.kw-rm:active { background: rgba(212,87,87,0.15); }
+.kw-add {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 10px 18px; border-radius: 12px;
+  font: 500 13px/1 var(--font);
+  border: 1px dashed rgba(201,168,76,0.25);
+  background: none; color: var(--gold); cursor: pointer;
+  transition: .2s;
+}
+.kw-add:active { background: var(--gold-glow); }
+
+/* ===== Settings ===== */
+.setting-label {
+  font-size: 13px; color: var(--text2); margin-bottom: 8px; font-weight: 400;
+}
+.range-row { display: flex; align-items: center; gap: 12px; }
+.range-row input[type=range] {
+  flex: 1; height: 4px; -webkit-appearance: none; appearance: none;
+  background: #2a2a30; border-radius: 4px; outline: none;
+}
+.range-row input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 20px; height: 20px;
+  background: var(--gold); border-radius: 50%; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(201,168,76,0.3);
+}
+.range-val {
+  min-width: 50px; text-align: center;
+  font: 600 14px/1 var(--font);
+  color: var(--gold); background: var(--gold-dim);
+  border-radius: 8px; padding: 6px 10px;
+}
+.batch-grp { display: flex; gap: 6px; }
+.batch-btn {
+  padding: 8px 16px; border-radius: 10px;
+  font: 500 13px/1 var(--font);
+  border: 1px solid var(--border);
+  background: none; color: var(--text3); cursor: pointer;
+  transition: .2s;
+}
+.batch-btn.on {
+  border-color: rgba(201,168,76,0.35);
+  background: var(--gold-dim); color: var(--gold);
+}
+
+/* ===== Summary ===== */
+.summary-box {
+  padding: 16px 18px; border-radius: var(--radius);
+  background: var(--gold-glow);
+  border: 1px solid rgba(201,168,76,0.12);
+  margin-bottom: 20px;
+}
+.summary-box h3 {
+  font-size: 12px; font-weight: 600; color: var(--gold);
+  letter-spacing: 1px; text-transform: uppercase;
+  margin-bottom: 10px;
+}
+.summary-box .line {
+  font-size: 13px; color: var(--text2); line-height: 1.9;
+}
+.summary-box .warn { color: var(--warn); }
+.summary-box .safe { color: var(--safe); }
+
+/* ===== CTA ===== */
+.cta {
+  width: 100%; padding: 15px; border-radius: 12px;
+  font: 600 15px/1 var(--font); letter-spacing: 0.3px;
+  border: none; cursor: pointer;
+  background: linear-gradient(135deg, var(--gold), #a88834);
+  color: #0c0c10;
+  box-shadow: 0 4px 20px rgba(201,168,76,0.2);
+  transition: all .25s; margin-bottom: 16px;
+}
+.cta:disabled {
+  background: #1e1e24; color: var(--text3);
+  box-shadow: none; cursor: not-allowed;
+}
+.cta:not(:disabled):active { transform: scale(0.98); filter: brightness(1.1); }
+
+/* ===== Code output ===== */
+.code-wrap {
+  border-radius: var(--radius); overflow: hidden;
+  border: 1px solid var(--border);
+  animation: slideUp .3s ease;
+}
+@keyframes slideUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+.code-top {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 12px 16px;
+  background: rgba(255,255,255,0.025);
+  border-bottom: 1px solid var(--border);
+}
+.code-top span { font-size: 12px; color: var(--text3); font-weight: 500; letter-spacing: 0.5px; }
+.cp-btn {
+  padding: 7px 14px; border-radius: 8px;
+  font: 600 12px/1 var(--font);
+  border: 1px solid rgba(201,168,76,0.25);
+  background: var(--gold-dim); color: var(--gold);
+  cursor: pointer; transition: .2s;
+}
+.cp-btn.ok { background: rgba(93,170,110,0.15); color: var(--safe); border-color: rgba(93,170,110,0.25); }
+.code-pre {
+  padding: 16px; margin: 0;
+  font: 400 11px/1.65 'SF Mono','Fira Code','Menlo',monospace;
+  color: var(--text2); background: rgba(0,0,0,0.2);
+  overflow-x: auto; max-height: 380px;
+  white-space: pre-wrap; word-break: break-word;
+}
+
+/* ===== Tutorial ===== */
+.tut-hero {
+  margin-bottom: 32px;
+}
+.tut-hero h2 { font-size: 20px; font-weight: 600; color: var(--text); }
+.tut-hero p { font-size: 13px; color: var(--text3); margin-top: 4px; }
+
+.step { margin-bottom: 28px; }
+.step-head {
+  display: flex; align-items: center; gap: 12px;
+  margin-bottom: 10px;
+}
+.step-num {
+  width: 28px; height: 28px; border-radius: 50%;
+  background: linear-gradient(135deg, var(--gold), #a88834);
+  display: flex; align-items: center; justify-content: center;
+  font: 700 12px/1 var(--font); color: #0c0c10;
+  flex-shrink: 0;
+}
+.step-title { font-size: 15px; font-weight: 600; color: var(--text); }
+.step-body {
+  font-size: 13px; color: var(--text2); line-height: 1.85;
+  padding-left: 40px;
+}
+.step-body a { color: var(--gold); text-decoration: none; }
+.step-body a:hover { text-decoration: underline; }
+.step-body b { color: var(--text); font-weight: 500; }
+
+.note {
+  margin-top: 10px; padding: 12px 14px; border-radius: 10px;
+  font-size: 12px; line-height: 1.65;
+}
+.note.tip { background: rgba(201,168,76,0.06); border: 1px solid rgba(201,168,76,0.12); color: var(--warn); }
+.note.warn { background: rgba(212,87,87,0.06); border: 1px solid rgba(212,87,87,0.12); color: #e88; }
+.note.ok { background: rgba(93,170,110,0.06); border: 1px solid rgba(93,170,110,0.12); color: var(--safe); }
+
+.faq { margin-top: 36px; }
+.faq h2 { font-size: 16px; font-weight: 600; color: var(--text); margin-bottom: 18px; }
+.faq-item { margin-bottom: 18px; }
+.faq-q { font-size: 14px; font-weight: 500; color: var(--text); margin-bottom: 4px; }
+.faq-a { font-size: 13px; color: var(--text2); line-height: 1.7; }
+
+.footer {
+  text-align: center; padding: 28px 20px;
+  font-size: 11px; color: var(--text3);
+  letter-spacing: 0.5px;
+}
+</style>
+</head>
+<body>
+
+<div class="tabs">
+  <button class="tab on" onclick="go('tool')">設定工具</button>
+  <button class="tab" onclick="go('tut')">使用教學</button>
+</div>
+
+<div class="hero">
+  <div class="hero-icon">
+    <svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg>
+  </div>
+  <h1>Gmail 自動清理</h1>
+  <p>選擇規則 → 產生腳本 → 貼到 Google</p>
+</div>
+
+<!-- TOOL -->
+<div class="page on" id="p-tool"><div class="wrap">
+
+  <div class="sec">
+    <div class="sec-title">信件分類</div>
+    <div class="card">
+      <label class="t-row">
+        <div class="t-info">
+          <div class="t-icon promo"><svg viewBox="0 0 24 24"><path d="M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58s1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41s-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z"/></svg></div>
+          <div class="t-text"><div class="t-name">促銷內容</div><div class="t-desc">廣告、優惠、電子報</div></div>
+        </div>
+        <div class="sw"><input type="checkbox" checked data-cat="promotions" onchange="up()"><span class="track"></span></div>
+      </label>
+      <label class="t-row">
+        <div class="t-info">
+          <div class="t-icon social"><svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg></div>
+          <div class="t-text"><div class="t-name">社群網路</div><div class="t-desc">FB、IG、LinkedIn 通知</div></div>
+        </div>
+        <div class="sw"><input type="checkbox" checked data-cat="social" onchange="up()"><span class="track"></span></div>
+      </label>
+      <label class="t-row">
+        <div class="t-info">
+          <div class="t-icon updates"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg></div>
+          <div class="t-text"><div class="t-name">最新快訊</div><div class="t-desc">帳號通知、確認信、出貨</div></div>
+        </div>
+        <div class="sw"><input type="checkbox" checked data-cat="updates" onchange="up()"><span class="track"></span></div>
+      </label>
+      <label class="t-row">
+        <div class="t-info">
+          <div class="t-icon primary"><svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg></div>
+          <div class="t-text"><div class="t-name">主要信件</div><div class="t-warn">重要信可能在這，建議搭配保護關鍵字</div></div>
+        </div>
+        <div class="sw"><input type="checkbox" data-cat="primary" onchange="up()"><span class="track"></span></div>
+      </label>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-title">垃圾清理</div>
+    <div class="card">
+      <label class="t-row">
+        <div class="t-info">
+          <div class="t-icon spam"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg></div>
+          <div class="t-text"><div class="t-name">清空垃圾郵件</div><div class="t-desc">不等 30 天，每天自動清</div></div>
+        </div>
+        <div class="sw"><input type="checkbox" checked id="ck-spam" onchange="up()"><span class="track"></span></div>
+      </label>
+      <label class="t-row">
+        <div class="t-info">
+          <div class="t-icon trash"><svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></div>
+          <div class="t-text"><div class="t-name">清空垃圾桶</div><div class="t-desc">永久刪除，釋放空間</div></div>
+        </div>
+        <div class="sw"><input type="checkbox" checked id="ck-trash" onchange="up()"><span class="track"></span></div>
+      </label>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-title">保護關鍵字 <span style="font-weight:400;letter-spacing:0;text-transform:none;color:var(--text3)">— 主旨含這些字的不刪</span></div>
+    <div id="kw-list"></div>
+    <button class="kw-add" onclick="addKw()">＋ 新增關鍵字</button>
+  </div>
+
+  <div class="sec">
+    <div class="sec-title">進階</div>
+    <div class="card" style="padding:18px;display:flex;flex-direction:column;gap:18px">
+      <div>
+        <div class="setting-label">只刪超過幾天的信</div>
+        <div class="range-row">
+          <input type="range" min="0" max="90" value="3" id="sl-d" oninput="upD()">
+          <span class="range-val" id="v-d">3 天</span>
+        </div>
+      </div>
+      <div>
+        <div class="setting-label">每次處理數量</div>
+        <div class="batch-grp">
+          <button class="batch-btn" onclick="setB(50)">50</button>
+          <button class="batch-btn on" onclick="setB(100)">100</button>
+          <button class="batch-btn" onclick="setB(200)">200</button>
+          <button class="batch-btn" onclick="setB(500)">500</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="summary-box" id="sum"></div>
+
+  <button class="cta" id="cta-btn" onclick="toggle()">產生程式碼</button>
+
+  <div id="out" style="display:none">
+    <div class="code-wrap">
+      <div class="code-top">
+        <span>GOOGLE APPS SCRIPT</span>
+        <button class="cp-btn" id="cp-btn" onclick="copy()">複製</button>
+      </div>
+      <pre class="code-pre" id="code-pre"></pre>
+    </div>
+  </div>
+
+  <div class="footer">靜月之光</div>
+</div></div>
+
+<!-- TUTORIAL -->
+<div class="page" id="p-tut"><div class="wrap">
+
+  <div class="tut-hero">
+    <h2>使用教學</h2>
+    <p>第一次約 5 分鐘，之後每天全自動</p>
+  </div>
+
+  <div class="step"><div class="step-head"><span class="step-num">1</span><span class="step-title">設定規則</span></div><div class="step-body">切到「設定工具」，勾選要清理的分類。<br>如果有重要信件要保護，在「保護關鍵字」輸入，例如 <b>發票</b>、<b>蝦皮</b>，主旨有這些字的信就不會被刪。</div></div>
+
+  <div class="step"><div class="step-head"><span class="step-num">2</span><span class="step-title">複製程式碼</span></div><div class="step-body">按「產生程式碼」→ 點「複製」。</div></div>
+
+  <div class="step"><div class="step-head"><span class="step-num">3</span><span class="step-title">開啟 Google Apps Script</span></div><div class="step-body">用<b>電腦</b>打開 <a href="https://script.google.com" target="_blank">script.google.com</a>，點「新專案」。<div class="note tip">用跟 Gmail 同一個 Google 帳號登入</div></div></div>
+
+  <div class="step"><div class="step-head"><span class="step-num">4</span><span class="step-title">貼上程式碼</span></div><div class="step-body">全選刪除原本的文字（Ctrl+A → Delete），貼上（Ctrl+V），按 Ctrl+S 存檔。<div class="note warn">如果有開「清空垃圾桶」，需要額外啟用 Gmail API：<br>左邊選單「服務」（＋）→ 找 <b>Gmail API</b> → 新增</div></div></div>
+
+  <div class="step"><div class="step-head"><span class="step-num">5</span><span class="step-title">測試執行</span></div><div class="step-body">上方選 <code>cleanGmail</code> → 按 ▶ 執行<div class="note warn">第一次會跳授權視窗：<br>「審查權限」→ 選帳號 → 「進階」→「前往（不安全）」→「允許」<br><br>這只是 Google 不認識你的腳本，不是真的不安全。</div></div></div>
+
+  <div class="step"><div class="step-head"><span class="step-num">6</span><span class="step-title">確認結果</span></div><div class="step-body">點左邊「執行」查看紀錄。<div class="note ok">預設是測試模式，只記錄不刪除，放心。</div></div></div>
+
+  <div class="step"><div class="step-head"><span class="step-num">7</span><span class="step-title">正式啟用</span></div><div class="step-body">確認 OK 後：<br>① 把 <code>dryRun: true</code> 改成 <code>dryRun: false</code>，存檔<br>② 選 <code>createDailyTrigger</code> → ▶ 執行<br>③ 完成，每天早上 7 點自動清理<div class="note ok">每次清完會寄報告信給你</div></div></div>
+
+  <div class="step"><div class="step-head"><span class="step-num">8</span><span class="step-title">停止或修改</span></div><div class="step-body">停止：選 <code>removeTriggers</code> → ▶ 執行<br>改規則：回這個網頁重新設定，貼新的程式碼覆蓋就好</div></div>
+
+  <div class="faq"><h2>常見問題</h2>
+    <div class="faq-item"><div class="faq-q">刪錯了能恢復嗎？</div><div class="faq-a">分類清理是移到垃圾桶，30 天內可恢復。「清空垃圾桶」才是永久刪除。建議先用測試模式跑幾天確認。</div></div>
+    <div class="faq-item"><div class="faq-q">會不會刪到重要信？</div><div class="faq-a">兩道保護：天數限制＋保護關鍵字。主旨有保護字的信永遠不刪。</div></div>
+    <div class="faq-item"><div class="faq-q">免費嗎？</div><div class="faq-a">完全免費。Google Apps Script 是 Google 的免費服務。</div></div>
+    <div class="faq-item"><div class="faq-q">安全嗎？</div><div class="faq-a">程式碼在你自己的 Google 帳號裡跑，不經過任何第三方。</div></div>
+    <div class="faq-item"><div class="faq-q">手機能用嗎？</div><div class="faq-a">設定規則用手機就行，貼程式碼建議用電腦。</div></div>
+  </div>
+
+  <div class="footer">靜月之光</div>
+</div></div>
+
+<script>
+function go(id){
+  document.querySelectorAll('.tab').forEach((t,i)=>t.className='tab'+(i===(id==='tool'?0:1)?' on':''));
+  document.querySelectorAll('.page').forEach(p=>p.className='page');
+  document.getElementById('p-'+id).className='page on';
+  scrollTo(0,0);
+}
+
+let kw=[''],days=3,batch=100,vis=false;
+const ph=['例如：發票','例如：訂單','例如：蝦皮','例如：薪資','例如：銀行','例如：重要'];
+
+function cats(){return[...document.querySelectorAll('[data-cat]')].filter(c=>c.checked).map(c=>c.dataset.cat)}
+function sp(){return document.getElementById('ck-spam').checked}
+function tr(){return document.getElementById('ck-trash').checked}
+function vk(){return kw.filter(k=>k.trim())}
+
+function renderKw(){
+  const el=document.getElementById('kw-list');el.innerHTML='';
+  kw.forEach((v,i)=>{
+    const r=document.createElement('div');r.className='kw-row';
+    const inp=document.createElement('input');inp.className='kw-input';inp.value=v;
+    inp.placeholder=ph[i%ph.length];inp.oninput=e=>{kw[i]=e.target.value;up()};r.appendChild(inp);
+    if(kw.length>1){const b=document.createElement('button');b.className='kw-rm';b.textContent='✕';
+    b.onclick=()=>{kw.splice(i,1);renderKw();up()};r.appendChild(b)}
+    el.appendChild(r)});
+}
+function addKw(){kw.push('');renderKw();document.querySelectorAll('.kw-input')[kw.length-1]?.focus()}
+function upD(){days=+document.getElementById('sl-d').value;document.getElementById('v-d').textContent=days===0?'全部':days+' 天';up()}
+function setB(n){batch=n;document.querySelectorAll('.batch-btn').forEach(b=>b.className='batch-btn'+(+b.textContent===n?' on':''));up()}
+
+function up(){
+  const c=cats(),s=sp(),t=tr(),k=vk(),has=c.length||s||t;
+  document.getElementById('cta-btn').disabled=!has;
+  const cn={promotions:'促銷內容',social:'社群網路',updates:'最新快訊',primary:'主要'};
+  let h='<h3>規則摘要</h3><div class="line">';
+  if(!has)h+='<span class="warn">請至少選一個清理目標</span>';
+  else{
+    if(c.length)h+='刪除：'+c.map(x=>cn[x]).join('、')+'<br>';
+    if(s)h+='清空垃圾郵件<br>';if(t)h+='清空垃圾桶<br>';
+    h+=(days?'只刪超過 '+days+' 天的信':'處理所有信')+'<br>';
+    h+='每次最多 '+batch+' 封<br>';
+    if(k.length)h+='<span class="safe">保護：含「'+k.join('、')+'」的信不刪</span><br>';
+    h+='預設測試模式（不會真的刪）';}
+  h+='</div>';document.getElementById('sum').innerHTML=h;
+  if(vis)document.getElementById('code-pre').textContent=gen();
+}
+
+function gen(){
+  const c=cats(),s=sp(),t=tr(),k=vk();
+  const ca=c.map(x=>"'"+x+"'").join(', '),ka=k.map(x=>"'"+x.replace(/'/g,"\\'")+"'").join(', ');
+  const cn={promotions:'促銷內容',social:'社群網路',updates:'最新快訊',primary:'主要'};
+  const cl=c.map(x=>cn[x]).join('、');
+  return `/**
+ * Gmail 自動清理腳本
+ * ${cl||''}${s?' + 垃圾郵件':''}${t?' + 垃圾桶':''}
+ *
+ * 使用：
+ *  1. script.google.com → 新專案 → 貼上 → 存檔
+ *  2. 執行 cleanGmail() 測試
+ *  3. dryRun 改 false → 執行 createDailyTrigger()
+ *  4. 停止 → 執行 removeTriggers()
+${t?` *\n *  ⚠️ 需啟用 Gmail API：左邊「服務」→ Gmail API → 新增`:''}
+ */
+
+const CONFIG = {
+  categories: [${ca}],
+  protectedKeywords: [${ka}],
+  olderThanDays: ${days},
+  batchSize: ${batch},
+  purgeSpam: ${s},
+  purgeTrash: ${t},
+  dryRun: true,
+};
+
+function cleanGmail() {
+  const c = CONFIG;
+  let del = 0, keep = 0;
+
+  for (const cat of c.categories) {
+    let q = 'category:' + cat;
+    if (c.olderThanDays > 0) q += ' older_than:' + c.olderThanDays + 'd';
+    const threads = GmailApp.search(q, 0, c.batchSize);
+    Logger.log('[' + cat + '] ' + threads.length + ' 封');
+    for (const t of threads) {
+      const s = t.getFirstMessageSubject() || '';
+      if (c.protectedKeywords.length && c.protectedKeywords.some(function(k) {
+        return s.toLowerCase().includes(k.toLowerCase());
+      })) { Logger.log('  保護 | ' + s); keep++; continue; }
+      if (c.dryRun) Logger.log('  模擬 | ' + s);
+      else { t.moveToTrash(); Logger.log('  刪除 | ' + s); }
+      del++;
+    }
+  }
+
+  if (c.purgeSpam) {
+    const spam = GmailApp.search('in:spam', 0, c.batchSize);
+    Logger.log('[垃圾郵件] ' + spam.length + ' 封');
+    if (!c.dryRun) spam.forEach(function(t) {
+      t.getMessages().forEach(function(m) { Gmail.Users.Messages.remove('me', m.getId()); });
+    });
+    del += spam.length;
+  }
+
+  if (c.purgeTrash) {
+    const trash = GmailApp.search('in:trash', 0, c.batchSize);
+    Logger.log('[垃圾桶] ' + trash.length + ' 封');
+    if (!c.dryRun) trash.forEach(function(t) {
+      t.getMessages().forEach(function(m) { Gmail.Users.Messages.remove('me', m.getId()); });
+    });
+    del += trash.length;
+  }
+
+  const r = (c.dryRun ? '【測試】' : '【完成】') + ' 刪除 ' + del + '，保護 ' + keep;
+  Logger.log(r);
+
+  if (!c.dryRun && del > 0) {
+    GmailApp.sendEmail(Session.getActiveUser().getEmail(),
+      'Gmail 清理報告', r + '\\n' + new Date().toLocaleString('zh-TW'));
+  }
+}
+
+function createDailyTrigger() {
+  removeTriggers();
+  ScriptApp.newTrigger('cleanGmail').timeBased().everyDays(1).atHour(7).create();
+  Logger.log('每日觸發器已建立');
+}
+
+function removeTriggers() {
+  const t = ScriptApp.getProjectTriggers();
+  t.forEach(function(x) { ScriptApp.deleteTrigger(x); });
+  Logger.log('已移除 ' + t.length + ' 個觸發器');
+}`;
+}
+
+function toggle(){
+  vis=!vis;
+  document.getElementById('out').style.display=vis?'block':'none';
+  document.getElementById('cta-btn').textContent=vis?'收起程式碼':'產生程式碼';
+  if(vis)document.getElementById('code-pre').textContent=gen();
+}
+function copy(){
+  navigator.clipboard.writeText(gen()).then(()=>{
+    const b=document.getElementById('cp-btn');
+    b.textContent='已複製 ✓';b.className='cp-btn ok';
+    setTimeout(()=>{b.textContent='複製';b.className='cp-btn'},2e3);
+  });
+}
+
+renderKw();up();
+</script>
+</body>
+</html>
